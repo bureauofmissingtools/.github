@@ -1,0 +1,101 @@
+name: Update shared agent instructions
+
+on:
+  workflow_call:
+    outputs:
+      branch:
+        description: Branch awaiting review, if any.
+        value: ${{ jobs.sync.outputs.branch }}
+    inputs:
+      review:
+        type: boolean
+        default: false
+        description: Prepare a review branch for a protected default branch.
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    if: github.repository_owner == 'bureauofmissingtools' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      branch: ${{ steps.update.outputs.branch }}
+    steps:
+      - name: Sync the managed section of AGENTS.md
+        id: update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW: ${{ inputs.review }}
+        shell: python
+        run: |
+          import base64
+          import hashlib
+          import json
+          import os
+          import subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api = f"repos/{repo}"
+
+          def request(endpoint, method="GET", **data):
+              result = subprocess.check_output(
+                  ["gh", "api", "--method", method, endpoint, "--input", "-"],
+                  input=json.dumps(data).encode() if data else b"",
+              )
+              return json.loads(result)
+
+          def read_file(endpoint):
+              item = request(endpoint)
+              if item["type"] != "file" or item["encoding"] != "base64":
+                  raise ValueError("Expected a regular Markdown file")
+              return base64.b64decode(item["content"]), item["sha"]
+
+          source = "bureauofmissingtools/.github/ORG-AGENTS.md"
+          rules, _ = read_file("repos/bureauofmissingtools/.github/contents/ORG-AGENTS.md?ref=main")
+          begin = f"<!-- BEGIN {source} -->".encode()
+          end = f"<!-- END {source} -->".encode()
+          if begin in rules or end in rules:
+              raise ValueError("The shared file contains reserved markers")
+          block = begin + b"\n" + rules.rstrip(b"\r\n") + b"\n" + end
+
+          head = request(f"{api}/git/ref/heads/main")["object"]["sha"]
+          path = f"{api}/contents/AGENTS.md"
+          original, sha = read_file(f"{path}?ref={head}")
+          if begin not in original and end not in original:
+              updated = block + b"\n\n" + original
+          elif original.count(begin) == original.count(end) == 1 and original.index(begin) < original.index(end):
+              updated = original.partition(begin)[0] + block + original.partition(end)[2]
+          else:
+              raise ValueError("Repair the managed markers in AGENTS.md before syncing")
+          if updated == original:
+              print("AGENTS.md is up to date.")
+              raise SystemExit
+
+          write = True
+          target = "main"
+          if os.environ["REVIEW"] == "true":
+              target = "sync/org-agents-" + hashlib.sha256(updated).hexdigest()[:16]
+              refs = request(f"{api}/git/matching-refs/heads/{target}")
+              if any(ref["ref"] == "refs/heads/" + target for ref in refs):
+                  existing, _ = read_file(f"{path}?ref={target}")
+                  write = existing != updated
+                  if write and existing != original:
+                      raise ValueError("Inspect the existing review branch before retrying")
+              else:
+                  request(f"{api}/git/refs", "POST", ref=f"refs/heads/{target}", sha=head)
+
+          if write:
+              result = request(path, "PUT", branch=target, sha=sha,
+                               message="Sync Bureau of Missing Tools agent instructions",
+                               content=base64.b64encode(updated).decode())
+              print(result["commit"]["html_url"])
+
+          if target != "main":
+              with open(os.environ["GITHUB_OUTPUT"], "a") as outputs:
+                  print(f"branch={target}", file=outputs)
+              link = f"https://github.com/{repo}/compare/main...{target}?expand=1"
+              print(f"Review changes: {link}")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  print(f"[Review the changes and open a pull request]({link})", file=summary)
