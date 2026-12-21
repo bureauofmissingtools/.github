@@ -23,11 +23,17 @@ By default the workflow commits directly to `main` using the destination
 repository’s built-in Actions token. It needs no personal token or deploy key.
 
 [Pancake](https://github.com/bureauofmissingtools/pancake/actions/workflows/sync-org-agents.yml)
-uses a review branch. When policy allows, the workflow opens a pull request.
-Otherwise, follow the comparison link in the run summary to open it. Check
-the diff and merge through the required checks. Repeated syncs reuse the same
-branch for identical output. If the source changes while review is pending,
-use the latest branch and close superseded pull requests.
+uses a review branch. The workflow verifies the signed Actions commit,
+checks that only `AGENTS.md` changed and matches its content to the expected
+digest. A fine-grained token in the `agent-instructions` environment opens the
+pull request so GitHub runs CI. The built-in Actions token requests a squash
+merge once the required checks pass. No automated review is submitted.
+
+If a check fails, inspect the pull request. A closed PR stays closed. If a sync
+branch has been edited by hand, the workflow stops to protect those changes.
+For a credential error, renew `ORG_AGENTS_PR_TOKEN` in the environment restricted
+to the `main` branch. Grant the token **Pull requests** read and write on Pancake
+only, with the required read-only metadata access. Never commit the token.
 
 ## Add a repository
 
@@ -35,7 +41,9 @@ use the latest branch and close superseded pull requests.
 2. Copy [Strato’s caller](https://github.com/bureauofmissingtools/strato/blob/main/.github/workflows/sync-org-agents.yml)
    to `.github/workflows/sync-org-agents.yml`. If the branch requires pull
    requests, copy [Pancake’s caller](https://github.com/bureauofmissingtools/pancake/blob/main/.github/workflows/sync-org-agents.yml)
-   instead. Use the review option whenever updates must run checks before merging.
+   instead. For the latter, configure a main-only environment and a separate
+   fine-grained token scoped to that repository as described above. Enable
+   auto-merge and allow squash merges while retaining required checks.
 3. Commit the workflow, run it manually, and compare the managed block with
    [the source](ORG-AGENTS.md). Run it again to check that it skips the commit.
 
