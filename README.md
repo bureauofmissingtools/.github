@@ -40,7 +40,9 @@ only, with the required read-only metadata access. Never commit the token.
 
 ## Add a repository
 
-1. Create a root `AGENTS.md` with the local guidance on `main`.
+1. Create a root `AGENTS.md` on `main` with local guidance and a direct link
+   to the repository’s Linear initiative outside the sync markers. Keep the
+   workspace link and team key in `ORG-AGENTS.md`.
 2. Copy [Strato’s caller](https://github.com/bureauofmissingtools/strato/blob/main/.github/workflows/sync-org-agents.yml)
    to `.github/workflows/sync-org-agents.yml`. If the branch requires pull
    requests, copy [Pancake’s caller](https://github.com/bureauofmissingtools/pancake/blob/main/.github/workflows/sync-org-agents.yml)
