@@ -48,7 +48,7 @@ only, with the required read-only metadata access. Never commit the token.
    fine-grained token scoped to that repository as described above. Enable
    auto-merge and allow squash merges while retaining required checks.
 3. Register the repository in the publisher environment below. Grant the
-   corresponding dispatch token access to the new destination.
+   corresponding private GitHub App access to the new destination.
 4. Commit the workflow, run it manually, and compare the managed block with
    [the source](ORG-AGENTS.md). Run it again to check that it skips the commit.
 
@@ -65,13 +65,19 @@ secrets are:
 
 - `AGENT_TARGETS` holds whitespace-separated `owner/repo` names. Keep private
   names out of this public repository and its logs. Failure numbers refer to
-  the sorted, deduplicated list, starting at 1.
-- `BUREAU_DISPATCH_TOKEN` grants Actions read and write only on selected Bureau
-  consumers. `EXTERNAL_DISPATCH_TOKEN` covers the external owner’s consumers
-  with the same permissions. Use separate fine-grained tokens for each owner.
-  Renew before expiry and rerun the publisher after rotation.
+  the sorted, deduplicated list for that owner, starting at 1.
+- Each account owns a private GitHub App installed only on its participating
+  repositories. Grant Actions read/write and the required metadata read access.
+  Disable webhooks. Store the installation owner login, app client ID and signing
+  key as `BUREAU_OWNER`, `BUREAU_CLIENT_ID` and `BUREAU_PRIVATE_KEY`. Use the
+  `EXTERNAL_` prefix for the second owner. Rotate keys by updating the secret,
+  testing a dispatch and revoking the previous key.
+
+Each job mints a short-lived installation token for its owner. The pinned
+token action revokes it during job cleanup. A failure for one owner does
+not cancel delivery to the other.
 
 The publisher only sends a workflow dispatch for `sync-org-agents.yml` on
 `main`. Destinations retain ownership of writes and review policy. An external
 consumer needs its own owner-guarded sync implementation. If delivery fails,
-check token expiry, repository selection and workflow availability, then rerun.
+check app installation, repository selection and workflow availability, then rerun.

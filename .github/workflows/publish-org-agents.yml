@@ -15,36 +15,44 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: agent-publisher
+    strategy:
+      fail-fast: false
+      matrix:
+        account: [BUREAU, EXTERNAL]
     steps:
+      - name: Create a short-lived installation token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets[format('{0}_CLIENT_ID', matrix.account)] }}
+          private-key: ${{ secrets[format('{0}_PRIVATE_KEY', matrix.account)] }}
+          owner: ${{ secrets[format('{0}_OWNER', matrix.account)] }}
+          permission-actions: write
       - name: Dispatch registered consumers
         env:
           TARGETS: ${{ secrets.AGENT_TARGETS }}
-          BUREAU_TOKEN: ${{ secrets.BUREAU_DISPATCH_TOKEN }}
-          EXTERNAL_TOKEN: ${{ secrets.EXTERNAL_DISPATCH_TOKEN }}
+          OWNER: ${{ secrets[format('{0}_OWNER', matrix.account)] }}
+          TOKEN: ${{ steps.app.outputs.token }}
         shell: python
         run: |
           import os
           import re
           import subprocess
 
-          targets = sorted(set(os.environ["TARGETS"].split()))
+          prefix = os.environ["OWNER"] + "/"
+          targets = sorted({r for r in os.environ["TARGETS"].split() if r.startswith(prefix)})
           if not targets:
               raise SystemExit("Configure AGENT_TARGETS in the agent-publisher environment.")
           failed = []
           for index, repo in enumerate(targets, 1):
               if not re.fullmatch(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+", repo) or repo.split("/")[1] in (".", ".."):
                   raise SystemExit(f"Invalid target {index}")
-              key = "BUREAU_TOKEN" if repo.startswith("bureauofmissingtools/") else "EXTERNAL_TOKEN"
-              token = os.environ[key]
-              if not token:
-                  failed.append(index)
-                  continue
               # The log is public. Never print private names, responses or credentials.
               try:
                   result = subprocess.run(
                       ["gh", "api", "--method", "POST",
                        f"repos/{repo}/actions/workflows/sync-org-agents.yml/dispatches", "-f", "ref=main"],
-                      env={"GH_TOKEN": token, "PATH": os.environ["PATH"], "HOME": os.environ["HOME"]},
+                      env={"GH_TOKEN": os.environ["TOKEN"], "PATH": os.environ["PATH"], "HOME": os.environ["HOME"]},
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=25,
                   )
               except subprocess.TimeoutExpired:
