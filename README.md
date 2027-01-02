@@ -49,8 +49,8 @@ only, with the required read-only metadata access. Never commit the token.
    instead. For the latter, configure a main-only environment and a separate
    fine-grained token scoped to that repository as described above. Enable
    auto-merge and allow squash merges while retaining required checks.
-3. Register the repository in the publisher environment below. Grant the
-   corresponding private GitHub App access to the new destination.
+3. Grant the Bureau publisher app access to the repository after adding the
+   caller. Run the publisher with `verify_only` selected to check registration.
 4. Commit the workflow, run it manually, and compare the managed block with
    [the source](ORG-AGENTS.md). Run it again to check that it skips the commit.
 
@@ -61,25 +61,22 @@ workflow code change, review it and update the pinned commit in each caller.
 
 ## Publisher access
 
-Keep the `agent-publisher` environment restricted to the `main` branch. The
-publisher runs without checkout or repository permissions. Its environment
-secrets are:
+Keep the `agent-publisher` environment restricted to `main`. Set
+`BUREAU_CLIENT_ID` and `BUREAU_PRIVATE_KEY` there. The publisher mints a
+short-lived installation token for the Bureau organization. The pinned
+token action revokes it during cleanup.
 
-- `AGENT_TARGETS` holds whitespace-separated `owner/repo` names. Keep private
-  names out of this public repository and its logs. Failure numbers refer to
-  the sorted, deduplicated list for that owner, starting at 1.
-- Each account owns a private GitHub App installed only on its participating
-  repositories. Grant Actions read/write and the required metadata read access.
-  Disable webhooks. Store the installation owner login, app client ID and signing
-  key as `BUREAU_OWNER`, `BUREAU_CLIENT_ID` and `BUREAU_PRIVATE_KEY`. Use the
-  `EXTERNAL_` prefix for the second owner. Rotate keys by updating the secret,
-  testing a dispatch and revoking the previous key.
+The GitHub App’s repository selection controls delivery. Grant it Actions
+read/write and the required metadata read access on participating repositories.
+Disable webhooks. The publisher lists the installation’s repositories at run
+time and excludes archived or disabled repositories and this shared repository.
+It dispatches only `sync-org-agents.yml` on `main`. Each destination keeps
+its own write permissions and review policy.
 
-Each job mints a short-lived installation token for its owner. The pinned
-token action revokes it during job cleanup. A failure for one owner does
-not cancel delivery to the other.
-
-The publisher only sends a workflow dispatch for `sync-org-agents.yml` on
-`main`. Destinations retain ownership of writes and review policy. An external
-consumer needs its own owner-guarded sync implementation. If delivery fails,
-check app installation, repository selection and workflow availability, then rerun.
+After an ownership transfer, add the destination to the Bureau app installation.
+While access is pending, the destination can run the same workflow manually
+or on a schedule. Use `verify_only` to check that the selected repositories
+have active sync workflows without triggering updates. Compare the count with
+the intended participants. Failure numbers refer to the selected repositories
+sorted by full name, starting at 1. Keep private names out of this public
+repository and its logs.
