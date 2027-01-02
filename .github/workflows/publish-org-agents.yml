@@ -60,24 +60,34 @@ jobs:
           if not targets:
               raise SystemExit("No active repositories selected for the publisher app.")
           verify = os.environ["VERIFY_ONLY"] == "true"
+          active = 0
           failed = []
           for index, repo in enumerate(targets, 1):
               prefix, _, name = repo.partition("/")
               if prefix != owner or not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in (".", ".."):
                   raise SystemExit(f"Invalid target {index}")
-              workflow = f"repos/{repo}/actions/workflows/sync-org-agents.yml"
+              workflows = f"repos/{repo}/actions/workflows"
               try:
+                  result = request(
+                      "--paginate", workflows + "?per_page=100", "--jq",
+                      '.workflows[] | select(.path == ".github/workflows/sync-org-agents.yml") | .state',
+                  )
+                  if result.returncode:
+                      failed.append(index)
+                      continue
+                  if "active" not in result.stdout.splitlines():
+                      continue
+                  active += 1
                   if verify:
-                      result = request(workflow, "--jq", ".state")
-                      ok = not result.returncode and result.stdout.strip() == "active"
-                  else:
-                      result = request("--method", "POST", workflow + "/dispatches", "-f", "ref=main")
-                      ok = not result.returncode
+                      continue
+                  result = request("--method", "POST", workflows + "/sync-org-agents.yml/dispatches", "-f", "ref=main")
+                  if result.returncode:
+                      failed.append(index)
               except subprocess.TimeoutExpired:
-                  ok = False
-              if not ok:
                   failed.append(index)
           if failed:
               raise SystemExit(f"Delivery check failed for sorted target numbers {failed}. Check access and rerun.")
+          if not active:
+              raise SystemExit("No active sync workflows found.")
           action = "Verified" if verify else "Dispatched"
-          print(f"{action} {len(targets)} sync workflows.")
+          print(f"{action} {active} sync workflows.")
